@@ -17392,6 +17392,174 @@ service cloud.firestore {
       });
     };
 
+    // ================= ARRASTAR E SOLTAR (DRAG & DROP) DE CATEGORIAS =================
+    window.draggedCategoryIndex = null;
+    window._touchDragCatIdx = null;
+    window._touchDragEl = null;
+
+    window.clearCategoryDropHighlights = function() {
+      document.querySelectorAll('#modalCategoriesList .category-row').forEach(el => {
+        el.classList.remove('shadow-[0_-2px_0_0_#f97316]', 'shadow-[0_2px_0_0_#f97316]', 'z-10');
+        delete el.dataset.dropPosition;
+        delete el.dataset.touchTargetIdx;
+      });
+    };
+
+    window.executeCategoryReorder = async function(sourceIdx, targetIdx, dropPosition) {
+      const listRef = getActiveCategoryArray();
+      
+      // Validação de segurança para garantir a integridade do array durante persistência
+      if (sourceIdx === null || targetIdx === null) return;
+      if (sourceIdx < 0 || sourceIdx >= listRef.length || targetIdx < 0 || targetIdx >= listRef.length) return;
+
+      const backupCats = [...listRef];
+      const item = listRef.splice(sourceIdx, 1)[0];
+      
+      let newTargetIdx = targetIdx;
+      if (sourceIdx < targetIdx) newTargetIdx -= 1;
+      if (dropPosition === 'after') newTargetIdx += 1;
+      
+      listRef.splice(newTargetIdx, 0, item);
+      window.renderCategoriesConfigList();
+      
+      // Persistência: A função saveState aciona o Firebase e o localStorage, protegendo a nova ordem
+      const saved = await window.saveState();
+      if (!saved) {
+        if (window.categoryManageMode === 'tasks') {
+          window.appData.taskCategories = backupCats;
+        } else {
+          window.appData.categories = backupCats;
+        }
+        window.renderCategoriesConfigList();
+        window.showToast("Erro ao salvar nova ordem das categorias.", true);
+      } else {
+        if (window.categoryManageMode === 'tasks') {
+          window.renderCalendarView();
+        } else {
+          window.populateCategoryDropdowns();
+          if (currentTab === 'produtos') window.renderProductsView();
+        }
+      }
+    };
+
+    // Eventos de Mouse (Desktop)
+    window.handleCategoryDragStart = function(event, idx) {
+      if (window.editingCategoryIndex !== null) {
+        event.preventDefault();
+        return;
+      }
+      window.draggedCategoryIndex = idx;
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', idx);
+      }
+      setTimeout(() => event.target.classList.add('opacity-50'), 0);
+    };
+
+    window.handleCategoryDragOver = function(event, idx) {
+      if (window.draggedCategoryIndex === null || window.draggedCategoryIndex === idx) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      
+      const cardEl = event.currentTarget;
+      const rect = cardEl.getBoundingClientRect();
+      const relY = event.clientY - rect.top;
+      
+      window.clearCategoryDropHighlights();
+      
+      if (relY < rect.height / 2) {
+        cardEl.classList.add('shadow-[0_-2px_0_0_#f97316]', 'z-10');
+        cardEl.dataset.dropPosition = 'before';
+      } else {
+        cardEl.classList.add('shadow-[0_2px_0_0_#f97316]', 'z-10');
+        cardEl.dataset.dropPosition = 'after';
+      }
+    };
+
+    window.handleCategoryDragLeave = function(event) {
+      const cardEl = event.currentTarget;
+      if (!cardEl) return;
+      if (event.relatedTarget && cardEl.contains(event.relatedTarget)) return;
+      window.clearCategoryDropHighlights();
+    };
+
+    window.handleCategoryDrop = async function(event, targetIdx) {
+      event.preventDefault();
+      const dropPosition = event.currentTarget.dataset.dropPosition || 'after';
+      window.clearCategoryDropHighlights();
+      
+      const sourceIdx = window.draggedCategoryIndex;
+      window.draggedCategoryIndex = null;
+      
+      if (sourceIdx === null || sourceIdx === targetIdx) return;
+      await window.executeCategoryReorder(sourceIdx, targetIdx, dropPosition);
+    };
+
+    window.handleCategoryDragEnd = function(event) {
+      if (event.target) event.target.classList.remove('opacity-50');
+      window.clearCategoryDropHighlights();
+      window.draggedCategoryIndex = null;
+    };
+
+    // Eventos de Toque (Mobile/Celular)
+    window.handleCategoryTouchStart = function(event, idx) {
+      if (window.editingCategoryIndex !== null) return;
+      window._touchDragCatIdx = idx;
+      window._touchDragEl = event.currentTarget.closest('.category-row');
+      if (window._touchDragEl) {
+        window._touchDragEl.classList.add('opacity-50', 'bg-slate-100', 'dark:bg-slate-700');
+      }
+      document.body.style.overflow = 'hidden'; 
+    };
+
+    window.handleCategoryTouchMove = function(event) {
+      if (window._touchDragCatIdx === null) return;
+      event.preventDefault(); 
+      const touchY = event.touches[0].clientY;
+      const rows = Array.from(document.querySelectorAll('#modalCategoriesList .category-row'));
+      window.clearCategoryDropHighlights();
+      
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect();
+        if (touchY >= rect.top && touchY <= rect.bottom) {
+          if (i === window._touchDragCatIdx) break;
+          if (touchY < rect.top + rect.height / 2) {
+            rows[i].classList.add('shadow-[0_-2px_0_0_#f97316]', 'z-10');
+            rows[i].dataset.dropPosition = 'before';
+          } else {
+            rows[i].classList.add('shadow-[0_2px_0_0_#f97316]', 'z-10');
+            rows[i].dataset.dropPosition = 'after';
+          }
+          rows[i].dataset.touchTargetIdx = i;
+          break;
+        }
+      }
+    };
+
+    window.handleCategoryTouchEnd = async function(event) {
+      if (window._touchDragCatIdx === null) return;
+      document.body.style.overflow = '';
+      if (window._touchDragEl) {
+        window._touchDragEl.classList.remove('opacity-50', 'bg-slate-100', 'dark:bg-slate-700');
+      }
+      
+      const targetRow = document.querySelector('#modalCategoriesList .category-row.shadow-\\[0_-2px_0_0_\\#f97316\\], #modalCategoriesList .category-row.shadow-\\[0_2px_0_0_\\#f97316\\]');
+      const sourceIdx = window._touchDragCatIdx;
+      
+      window._touchDragCatIdx = null;
+      window._touchDragEl = null;
+      window.clearCategoryDropHighlights();
+      
+      if (targetRow && targetRow.dataset.touchTargetIdx !== undefined) {
+        const targetIdx = parseInt(targetRow.dataset.touchTargetIdx, 10);
+        const dropPosition = targetRow.dataset.dropPosition || 'after';
+        if (sourceIdx !== targetIdx && !isNaN(targetIdx)) {
+          await window.executeCategoryReorder(sourceIdx, targetIdx, dropPosition);
+        }
+      }
+    };
+    // =================================================================================
+
     window.categoryManageMode = 'products';
     window.editingCategoryIndex = null;
 
@@ -17522,20 +17690,37 @@ service cloud.firestore {
 
       categories.forEach((cat, idx) => {
         const row = document.createElement('div');
-        row.className = "flex items-center justify-between py-2 text-xs font-bold gap-2";
+        const isEditing = window.editingCategoryIndex === idx;
 
-        if (window.editingCategoryIndex === idx) {
+        if (isEditing) {
+          row.className = "flex items-center justify-between py-2 px-2 text-xs font-bold gap-2 bg-slate-50 dark:bg-slate-700/50 rounded-lg";
           row.innerHTML = `
-            <input type="text" id="renameCategoryInput_${idx}" value="${escapeHtmlText(cat)}" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmRenameCategory(${idx});}else if(event.key==='Escape'){cancelRenameCategory();}" class="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none">
+            <input type="text" id="renameCategoryInput_${idx}" value="${escapeHtmlText(cat)}" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmRenameCategory(${idx});}else if(event.key==='Escape'){cancelRenameCategory();}" class="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none">
             <div class="flex items-center gap-1">
               <button type="button" onclick="confirmRenameCategory(${idx})" class="px-2.5 py-1 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 rounded-lg text-[11px] font-bold">Salvar</button>
               <button type="button" onclick="cancelRenameCategory()" class="px-2 py-1 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 text-[11px] font-bold">Cancelar</button>
             </div>
           `;
         } else {
+          row.className = "category-row flex items-center justify-between py-1.5 px-2 text-xs font-bold gap-2 bg-white dark:bg-slate-800 border border-transparent rounded-lg transition-all cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-700/50";
+          row.draggable = true;
+          row.ondragstart = (e) => window.handleCategoryDragStart(e, idx);
+          row.ondragover = (e) => window.handleCategoryDragOver(e, idx);
+          row.ondragleave = (e) => window.handleCategoryDragLeave(e);
+          row.ondrop = (e) => window.handleCategoryDrop(e, idx);
+          row.ondragend = (e) => window.handleCategoryDragEnd(e);
+          
           const safeCat = cat.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           row.innerHTML = `
-            <span class="truncate text-slate-800 dark:text-slate-200">${escapeHtmlText(cat)}</span>
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="text-slate-300 hover:text-slate-500 dark:text-slate-500 dark:hover:text-slate-400 px-1 py-1 cursor-grab active:cursor-grabbing"
+                    ontouchstart="window.handleCategoryTouchStart(event, ${idx})"
+                    ontouchmove="window.handleCategoryTouchMove(event)"
+                    ontouchend="window.handleCategoryTouchEnd(event)">
+                <i class="fa-solid fa-grip-vertical"></i>
+              </span>
+              <span class="truncate text-slate-800 dark:text-slate-200">${escapeHtmlText(cat)}</span>
+            </div>
             <div class="flex items-center gap-2 flex-shrink-0">
               <button type="button" onclick="startRenameCategory(${idx})" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1" title="Renomear categoria"><i class="fa-solid fa-pen"></i></button>
               <button type="button" onclick="deleteCategory('${safeCat}')" class="text-red-500 hover:text-red-700 p-1" title="Excluir categoria"><i class="fa-solid fa-trash-can"></i></button>
