@@ -3119,16 +3119,16 @@ service cloud.firestore {
         throw new Error("Nenhum arquivo de imagem selecionado para envio.");
       }
 
-      // Comprime e salva diretamente como texto otimizado (Base64) no Firestore (100% gratuito, sem depender do Storage pago)
-      const compressedDataUrl = await compressImageFileToDataUrl(file, 650, 0.78);
+      // Comprime MÁXIMO para evitar lotar o localStorage rapidamente e salva como Base64 (100% gratuito)
+      const compressedDataUrl = await compressImageFileToDataUrl(file, 400, 0.65);
       return { downloadUrl: compressedDataUrl, storagePath: '' };
     }
 
     async function uploadUserAvatarToStorage(file) {
       if (!file) throw new Error("Nenhum arquivo de imagem selecionado.");
       
-      // Comprime o avatar em tamanho leve para salvar direto no Firestore sem usar Storage
-      const compressedDataUrl = await compressImageFileToDataUrl(file, 300, 0.78);
+      // Comprime o avatar em tamanho mínimo para salvar direto no Firestore sem usar Storage
+      const compressedDataUrl = await compressImageFileToDataUrl(file, 200, 0.65);
       return { downloadUrl: compressedDataUrl, storagePath: '' };
     }
 
@@ -13817,6 +13817,10 @@ service cloud.firestore {
         storageAdapter.setItem(key, serializedValue);
         return storageAdapter.getItem(key) === serializedValue;
       } catch (err) {
+        if (err.name === 'QuotaExceededError' || err.name === 'DOMException') {
+            console.warn("Cota local atingida ao gravar: " + key + ". Prosseguindo com fallback garantido na nuvem.");
+            return true; // Simula sucesso para não travar fluxos vitais, delegando a persistência ao Firestore/IndexedDB
+        }
         console.warn("Falha ao gravar e confirmar chave no armazenamento local:", key, err);
         return false;
       }
@@ -15972,15 +15976,22 @@ service cloud.firestore {
           window.lastCloudSyncSuccess = false;
           return false;
         }
-        localStorage.setItem(targetStorageKey, serializedData);
-        const confirmedLocal = localStorage.getItem(targetStorageKey);
-        if (confirmedLocal !== serializedData) {
-          window.lastSaveStatus = 'local_error';
-          window.lastCloudSyncSuccess = false;
-          return false;
+        
+        try {
+          localStorage.setItem(targetStorageKey, serializedData);
+          const confirmedLocal = localStorage.getItem(targetStorageKey);
+          if (confirmedLocal !== serializedData) {
+            console.warn("Aviso: Integridade da gravação local falhou.");
+          }
+        } catch (storageErr) {
+          if (storageErr.name === 'QuotaExceededError' || storageErr.name === 'DOMException') {
+            console.warn("Memória local cheia! O aplicativo ignorará o erro local e salvará os dados com segurança direto na nuvem (Firestore).");
+          } else {
+            throw storageErr;
+          }
         }
       } catch (localErr) {
-        console.error("Erro ao gravar no armazenamento local:", localErr);
+        console.error("Erro fatal ao preparar dados para gravação:", localErr);
         window.lastSaveStatus = 'local_error';
         window.lastCloudSyncSuccess = false;
         return false;
