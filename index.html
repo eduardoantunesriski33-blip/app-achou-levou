@@ -2402,7 +2402,7 @@
         <!-- Edição inline de registro de publicação -->
         <div id="editPublicationInlineBox" class="hidden p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 space-y-3 shadow-sm">
           <input type="hidden" id="editPubRecordId">
-          <p class="text-xs font-extrabold text-slate-800 dark:text-white">Corrigir Registro de Publicação</p>
+          <p id="editPubInlineTitle" class="text-xs font-extrabold text-slate-800 dark:text-white">Corrigir Registro de Publicação</p>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <input type="text" id="editPubPlatformInput" placeholder="Plataforma" class="px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-800 border rounded-xl">
             <input type="text" id="editPubAccountInput" placeholder="Conta" class="px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-800 border rounded-xl">
@@ -2413,7 +2413,7 @@
           </div>
           <div class="flex justify-end gap-2">
             <button type="button" onclick="closeEditPublicationInline()" class="px-3 py-1 text-xs font-bold text-slate-500">Cancelar</button>
-            <button type="button" onclick="saveEditedPublicationRecord()" class="px-3.5 py-1.5 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold rounded-xl">Salvar Correção</button>
+            <button type="button" id="btnSavePubInline" onclick="saveEditedPublicationRecord()" class="px-3.5 py-1.5 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold rounded-xl">Salvar Correção</button>
           </div>
         </div>
 
@@ -9262,6 +9262,27 @@ service cloud.firestore {
       document.getElementById('editPubAccountInput').value = pub.targetAccountName || '';
       document.getElementById('editPubFormatInput').value = pub.contentFormat || '';
       document.getElementById('editPubDateInput').value = pub.publishedAt ? String(pub.publishedAt).slice(0, 16) : getNowLocalDatetimeInputValue();
+      
+      const titleEl = document.getElementById('editPubInlineTitle');
+      const btnEl = document.getElementById('btnSavePubInline');
+      if (titleEl) titleEl.innerText = 'Corrigir Registro de Publicação';
+      if (btnEl) btnEl.innerText = 'Salvar Correção';
+      
+      document.getElementById('editPublicationInlineBox').classList.remove('hidden');
+    };
+
+    window.openAddPublicationInline = function() {
+      document.getElementById('editPubRecordId').value = '';
+      document.getElementById('editPubPlatformInput').value = '';
+      document.getElementById('editPubAccountInput').value = '';
+      document.getElementById('editPubFormatInput').value = '';
+      document.getElementById('editPubDateInput').value = getNowLocalDatetimeInputValue();
+      
+      const titleEl = document.getElementById('editPubInlineTitle');
+      const btnEl = document.getElementById('btnSavePubInline');
+      if (titleEl) titleEl.innerText = 'Adicionar Nova Divulgação';
+      if (btnEl) btnEl.innerText = 'Salvar Divulgação';
+      
       document.getElementById('editPublicationInlineBox').classList.remove('hidden');
     };
 
@@ -9272,101 +9293,135 @@ service cloud.firestore {
 
     window.saveEditedPublicationRecord = async function() {
       const pubId = document.getElementById('editPubRecordId')?.value;
-      const pubs = window.appData?.productPublications || [];
-      const idx = pubs.findIndex(p => p.id === pubId);
-      if (idx < 0) return;
+      if (!window.appData.productPublications) window.appData.productPublications = [];
+      const pubs = window.appData.productPublications;
+      const isNew = !pubId;
+
+      let idx = -1;
+      let oldPub = null;
+      if (!isNew) {
+        idx = pubs.findIndex(p => p.id === pubId);
+        if (idx < 0) return;
+        oldPub = pubs[idx];
+      }
 
       const backup = JSON.parse(JSON.stringify(pubs));
       const backupItems = JSON.parse(JSON.stringify(window.appData?.contentMuralItems || []));
-      const oldPub = pubs[idx];
 
-      const updatedPlatform = (document.getElementById('editPubPlatformInput')?.value || '').trim() || oldPub.targetPlatform;
+      const updatedPlatform = (document.getElementById('editPubPlatformInput')?.value || '').trim() || (oldPub ? oldPub.targetPlatform : '');
       const updatedAccountName = (document.getElementById('editPubAccountInput')?.value || '').trim();
-      const updatedFormat = (document.getElementById('editPubFormatInput')?.value || '').trim() || oldPub.contentFormat;
-      const updatedPublishedAt = document.getElementById('editPubDateInput')?.value || oldPub.publishedAt;
-      const updatedLink = oldPub.publicationLink || '';
+      const updatedFormat = (document.getElementById('editPubFormatInput')?.value || '').trim() || (oldPub ? oldPub.contentFormat : 'Vídeo');
+      const updatedPublishedAt = document.getElementById('editPubDateInput')?.value || (oldPub ? oldPub.publishedAt : getNowLocalDatetimeInputValue());
+      const updatedLink = oldPub ? (oldPub.publicationLink || '') : '';
 
-      let updatedAccountId = oldPub.targetAccountId || '';
-      if (updatedAccountName !== (oldPub.targetAccountName || '') || updatedPlatform !== oldPub.targetPlatform) {
+      if (!updatedPlatform) {
+        window.showToast("O nome da plataforma é obrigatório.", true);
+        return;
+      }
+
+      let updatedAccountId = oldPub ? (oldPub.targetAccountId || '') : '';
+      if (isNew || updatedAccountName !== (oldPub?.targetAccountName || '') || updatedPlatform !== oldPub?.targetPlatform) {
         const matchedAcc = (window.appData?.publishingAccounts || []).find(
           a => String(a.platform || '').toLowerCase() === updatedPlatform.toLowerCase() &&
                String(a.name || '').toLowerCase() === updatedAccountName.toLowerCase()
         );
         if (matchedAcc) {
           updatedAccountId = matchedAcc.id;
-        } else if (updatedPlatform !== oldPub.targetPlatform) {
+        } else if (oldPub && updatedPlatform !== oldPub.targetPlatform) {
           updatedAccountId = '';
-        } else {
+        } else if (oldPub) {
           updatedAccountId = updatedAccountName ? oldPub.targetAccountId : '';
+        } else {
+          updatedAccountId = '';
         }
       }
 
-      pubs[idx] = {
-        ...oldPub,
-        targetPlatform: updatedPlatform,
-        targetAccountId: updatedAccountId,
-        targetAccountName: updatedAccountName,
-        contentFormat: updatedFormat,
-        publishedAt: updatedPublishedAt,
-        publicationLink: updatedLink
-      };
+      if (isNew) {
+        pubs.push({
+          id: 'pub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          batchId: 'manual_' + Date.now(),
+          productId: window.currentProductDetailsId,
+          muralItemId: '',
+          muralItemTitleSnapshot: 'Registro Manual',
+          targetPlatform: updatedPlatform,
+          targetAccountId: updatedAccountId,
+          targetAccountName: updatedAccountName,
+          contentFormat: updatedFormat,
+          publishedAt: updatedPublishedAt,
+          publicationLink: '',
+          createdAt: new Date().toISOString(),
+          isDemo: false,
+          userModified: true
+        });
+      } else {
+        pubs[idx] = {
+          ...oldPub,
+          targetPlatform: updatedPlatform,
+          targetAccountId: updatedAccountId,
+          targetAccountName: updatedAccountName,
+          contentFormat: updatedFormat,
+          publishedAt: updatedPublishedAt,
+          publicationLink: updatedLink,
+          userModified: true
+        };
 
-      // Sincroniza a correção com o conteúdo vinculado no Mural para não ser sobrescrita ao editar o conteúdo depois
-      if (oldPub.muralItemId) {
-        const linkedItem = (window.appData?.contentMuralItems || []).find(i => i.id === oldPub.muralItemId);
-        if (linkedItem) {
-          if (!linkedItem.destinationStatuses || typeof linkedItem.destinationStatuses !== 'object') {
-            linkedItem.destinationStatuses = {};
-          }
-          if (!linkedItem.productDestinationStatuses || typeof linkedItem.productDestinationStatuses !== 'object') {
-            linkedItem.productDestinationStatuses = {};
-          }
-          const prodId = oldPub.productId;
-          if (prodId) {
-            if (!linkedItem.productDestinationStatuses[prodId] || typeof linkedItem.productDestinationStatuses[prodId] !== 'object') {
-              linkedItem.productDestinationStatuses[prodId] = {};
+        // Sincroniza a correção com o conteúdo vinculado no Mural para não ser sobrescrita ao editar o conteúdo depois
+        if (oldPub.muralItemId) {
+          const linkedItem = (window.appData?.contentMuralItems || []).find(i => i.id === oldPub.muralItemId);
+          if (linkedItem) {
+            if (!linkedItem.destinationStatuses || typeof linkedItem.destinationStatuses !== 'object') {
+              linkedItem.destinationStatuses = {};
             }
-          }
-          const oldDestKey = buildDestinationKey(oldPub.targetPlatform, oldPub.targetAccountId || '');
-          const newDestKey = buildDestinationKey(updatedPlatform, updatedAccountId || '');
+            if (!linkedItem.productDestinationStatuses || typeof linkedItem.productDestinationStatuses !== 'object') {
+              linkedItem.productDestinationStatuses = {};
+            }
+            const prodId = oldPub.productId;
+            if (prodId) {
+              if (!linkedItem.productDestinationStatuses[prodId] || typeof linkedItem.productDestinationStatuses[prodId] !== 'object') {
+                linkedItem.productDestinationStatuses[prodId] = {};
+              }
+            }
+            const oldDestKey = buildDestinationKey(oldPub.targetPlatform, oldPub.targetAccountId || '');
+            const newDestKey = buildDestinationKey(updatedPlatform, updatedAccountId || '');
 
-          if (prodId && oldDestKey !== newDestKey && linkedItem.productDestinationStatuses[prodId]?.[oldDestKey]) {
-            delete linkedItem.productDestinationStatuses[prodId][oldDestKey];
-          }
-          if (prodId) {
-            linkedItem.productDestinationStatuses[prodId][newDestKey] = {
-              ...(linkedItem.productDestinationStatuses[prodId][newDestKey] || {}),
+            if (prodId && oldDestKey !== newDestKey && linkedItem.productDestinationStatuses[prodId]?.[oldDestKey]) {
+              delete linkedItem.productDestinationStatuses[prodId][oldDestKey];
+            }
+            if (prodId) {
+              linkedItem.productDestinationStatuses[prodId][newDestKey] = {
+                ...(linkedItem.productDestinationStatuses[prodId][newDestKey] || {}),
+                status: 'publicado',
+                format: updatedFormat,
+                publishedAt: updatedPublishedAt,
+                updatedAt: new Date().toISOString()
+              };
+            }
+
+            if (oldDestKey !== newDestKey && linkedItem.destinationStatuses[oldDestKey]) {
+              const otherPubsStillOnOldDest = pubs.some(
+                (p, i) => i !== idx &&
+                  p.muralItemId === oldPub.muralItemId &&
+                  buildDestinationKey(p.targetPlatform, p.targetAccountId || '') === oldDestKey
+              );
+              if (!otherPubsStillOnOldDest) {
+                delete linkedItem.destinationStatuses[oldDestKey];
+              }
+            }
+
+            linkedItem.destinationStatuses[newDestKey] = {
+              ...(linkedItem.destinationStatuses[newDestKey] || {}),
               status: 'publicado',
               format: updatedFormat,
               publishedAt: updatedPublishedAt,
               updatedAt: new Date().toISOString()
             };
-          }
 
-          if (oldDestKey !== newDestKey && linkedItem.destinationStatuses[oldDestKey]) {
-            const otherPubsStillOnOldDest = pubs.some(
-              (p, i) => i !== idx &&
-                p.muralItemId === oldPub.muralItemId &&
-                buildDestinationKey(p.targetPlatform, p.targetAccountId || '') === oldDestKey
-            );
-            if (!otherPubsStillOnOldDest) {
-              delete linkedItem.destinationStatuses[oldDestKey];
+            if (Array.isArray(linkedItem.selectedPlatforms) && updatedPlatform && !linkedItem.selectedPlatforms.includes(updatedPlatform)) {
+              linkedItem.selectedPlatforms.push(updatedPlatform);
             }
-          }
-
-          linkedItem.destinationStatuses[newDestKey] = {
-            ...(linkedItem.destinationStatuses[newDestKey] || {}),
-            status: 'publicado',
-            format: updatedFormat,
-            publishedAt: updatedPublishedAt,
-            updatedAt: new Date().toISOString()
-          };
-
-          if (Array.isArray(linkedItem.selectedPlatforms) && updatedPlatform && !linkedItem.selectedPlatforms.includes(updatedPlatform)) {
-            linkedItem.selectedPlatforms.push(updatedPlatform);
-          }
-          if (updatedLink) {
-            linkedItem.publicationLink = updatedLink;
+            if (updatedLink) {
+              linkedItem.publicationLink = updatedLink;
+            }
           }
         }
       }
@@ -9385,7 +9440,7 @@ service cloud.firestore {
       if (window.currentProductDetailsId) window.renderProductDetailsHistory(window.currentProductDetailsId);
       if (currentTab === 'produtos') window.renderProductsView();
       if (currentTab === 'conteudos') window.renderContentMuralView();
-      window.showToast("Registro de publicação atualizado!");
+      window.showToast(isNew ? "Divulgação adicionada!" : "Registro de publicação atualizado!");
     };
 
     window.requestDeletePublicationRecord = function(pubId) {
@@ -17129,9 +17184,9 @@ service cloud.firestore {
       if (saleOriginSelect) saleOriginSelect.innerHTML = '';
       if (filterSaleOrigin) filterSaleOrigin.innerHTML = '<option value="Todas">Todas as origens</option>';
 
-      if (!window.appData.origins) window.appData.origins = ["TikTok", "Instagram", "Facebook", "YouTube", "WhatsApp", "Outro"];
+      // Busca EXCLUSIVAMENTE os registros reais de Plataformas de Divulgação (ativos)
+      const activeOrigins = getAllAvailableTargetPlatforms(false);
 
-      const activeOrigins = window.appData.origins.filter(isOriginVisibleAndActive);
       activeOrigins.forEach(orig => {
         if (saleOriginSelect) saleOriginSelect.innerHTML += `<option value="${escapeHtmlText(orig)}">${escapeHtmlText(orig)}</option>`;
       });
@@ -17148,6 +17203,7 @@ service cloud.firestore {
       filterOriginsList.forEach(orig => {
         if (filterSaleOrigin) filterSaleOrigin.innerHTML += `<option value="${escapeHtmlText(orig)}">${escapeHtmlText(orig)}</option>`;
       });
+      
       window.onSaleOriginChange();
     };
 
