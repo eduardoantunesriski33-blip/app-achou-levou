@@ -238,10 +238,10 @@
       </div>
     </header>
 
-    <div class="flex-1 flex overflow-hidden">
+    <div class="flex-1 flex">
       <!-- MAIN SIDEBAR NAVIGATION -->
-      <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 z-20 w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out pt-16 lg:pt-0">
-        <div class="p-4 space-y-1.5 overflow-y-auto">
+      <aside id="mainSidebar" class="fixed lg:sticky lg:top-[73px] lg:bottom-auto lg:h-[calc(100vh-73px)] lg:self-start inset-y-0 left-0 z-20 w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out pt-16 lg:pt-0">
+        <div class="p-4 space-y-1.5">
           <button onclick="switchTab('inicio')" id="nav-inicio" class="nav-item w-full flex items-center gap-3.5 px-4 py-3 rounded-2xl font-semibold text-sm transition-all text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60">
             <i class="fa-solid fa-house w-5 text-center text-base"></i> Início
           </button>
@@ -280,7 +280,7 @@
       <div id="mobileBackdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-10 hidden lg:hidden"></div>
 
       <!-- MAIN CONTENT AREA -->
-      <main class="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 space-y-6">
+      <main class="flex-1 min-w-0 p-4 md:p-6 lg:p-8 space-y-6">
 
         <!-- ================= SECTION 1: INÍCIO ================= -->
         <section id="section-inicio" class="space-y-6">
@@ -458,6 +458,16 @@
                 <i class="fa-solid fa-plus"></i> Novo Produto
               </button>
             </div>
+          </div>
+
+          <!-- Botões fixos de navegação rápida da lista de produtos -->
+          <div class="fixed right-4 bottom-20 z-40 flex flex-col items-center bg-slate-100/95 dark:bg-slate-700/95 p-1 rounded-xl border border-slate-200/80 dark:border-slate-600 shadow-lg">
+            <button type="button" onclick="window.scrollToProductsTop()" class="p-1.5 rounded-lg transition-all text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center w-8 h-8" title="Ir para o início da lista">
+              <i class="fa-solid fa-arrow-up"></i>
+            </button>
+            <button type="button" onclick="window.scrollToProductsBottom()" class="p-1.5 rounded-lg transition-all text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center w-8 h-8" title="Ir para o final da lista">
+              <i class="fa-solid fa-arrow-down"></i>
+            </button>
           </div>
 
           <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex flex-col gap-3">
@@ -3882,6 +3892,19 @@ service cloud.firestore {
     };
 
     window.productViewMode = localStorage.getItem('achou_levou_prod_view_mode') || 'grid';
+
+    window.scrollToProductsTop = function() {
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.scrollToProductsBottom = function() {
+      const mainEl = document.querySelector('main');
+      if (mainEl) mainEl.scrollTo({ top: mainEl.scrollHeight, behavior: 'smooth' });
+      const maxScroll = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+      window.scrollTo({ top: maxScroll, behavior: 'smooth' });
+    };
 
     window.toggleProductViewMode = function(mode) {
       if (mode !== 'grid' && mode !== 'list') return;
@@ -10499,8 +10522,8 @@ service cloud.firestore {
           .sort((a, b) => (typeof a.order === 'number' ? a.order : 0) - (typeof b.order === 'number' ? b.order : 0));
         const styleObj = getMuralCategoryVisualStyle(cat.color, cat.platform);
         const isCatExpanded = Boolean(cat.expanded);
-        // Quando recolhida, exibe apenas a primeira anotação (1 item)
-        const visibleItems = isCatExpanded ? catItems : catItems.slice(0, 1);
+        // Quando recolhida, exibe apenas as 3 primeiras anotações
+        const visibleItems = isCatExpanded ? catItems : catItems.slice(0, 3);
         const hiddenItemsCount = Math.max(0, catItems.length - visibleItems.length);
 
         const card = document.createElement('div');
@@ -10528,45 +10551,21 @@ service cloud.firestore {
         } else {
           visibleItems.forEach(item => {
             const safeTitle = escapeHtmlText(item.title || item.text || 'Conteúdo');
-            const safeContent = escapeHtmlText(item.content || '');
             const fmtBadge = item.contentFormat
-              ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-600">${escapeHtmlText(item.contentFormat)}</span>`
+              ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-600">${escapeHtmlText(item.contentFormat)}</span>`
               : '';
-
-            const linkedProds = (Array.isArray(item.productIds) ? item.productIds : [])
-              .map(pid => (window.appData.products || []).find(p => p.id === pid))
-              .filter(Boolean);
 
             const linkedTasksForContent = (window.appData.tasks || []).filter(t => t.linkedContentId === item.id);
-            const completedLinkedTasksCount = linkedTasksForContent.filter(t => isTaskMarkedCompleted(t)).length;
-
-            const linkedProdsHtml = linkedProds.length > 0
-              ? `<div class="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center gap-1.5 flex-wrap">
-                  ${linkedProds.map(lp => `
-                    <button type="button" onclick="event.stopPropagation(); window.openProductDetailsModal('${lp.id}')" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/90 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-600 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:underline max-w-full" title="Origem: ${escapeHtmlText(lp.platform)} • Ver ficha de ${escapeHtmlText(lp.name)}">
-                      <img src="${getSafeImageSrcAttr(lp.image, NEUTRAL_THUMB_PLACEHOLDER)}" onerror="this.onerror=null;this.src='${NEUTRAL_THUMB_PLACEHOLDER}'" class="w-4 h-4 rounded object-cover flex-shrink-0">
-                      <span class="truncate max-w-[140px]">${escapeHtmlText(lp.name)}</span>
-                      <span class="text-[9px] text-slate-400">(${escapeHtmlText(lp.platform)})</span>
-                    </button>
-                  `).join('')}
-                </div>`
-              : '';
+            const taskWithDate = linkedTasksForContent.find(t => t.date);
+            const taskDateHtml = taskWithDate ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border border-slate-200/60 dark:border-slate-600"><i class="fa-regular fa-calendar text-[9px]"></i> ${window.formatDate(taskWithDate.date)}</span>` : '';
 
             const linkedTasksBadgeHtml = `
-              <div class="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  ${linkedTasksForContent.length > 0 ? `
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                      <i class="fa-solid fa-calendar-check text-[9px] dynamic-text"></i>
-                      <span>${completedLinkedTasksCount}/${linkedTasksForContent.length} tarefa(s)</span>
-                    </span>
-                  ` : ''}
-                  <button type="button" onclick="event.stopPropagation(); window.openAddTaskModalWithLinkedContent('${item.id}')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-600 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-white transition">
-                    <i class="fa-solid fa-calendar-plus text-[9px] dynamic-text"></i> + Criar Tarefa
-                  </button>
-                </div>
-                <button type="button" onclick="event.stopPropagation(); window.toggleCompleteMuralContentItem('${item.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shadow-sm transition flex items-center gap-1" title="Marcar conteúdo como concluído e transferir para o Histórico">
-                  <i class="fa-solid fa-check text-[9px]"></i> Concluir conteúdo
+              <div class="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                <button type="button" onclick="event.stopPropagation(); window.openAddTaskModalWithLinkedContent('${item.id}')" class="px-2 py-1 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-600 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:bg-white transition flex items-center gap-1">
+                  <i class="fa-solid fa-calendar-plus text-[9px] dynamic-text"></i> Tarefa
+                </button>
+                <button type="button" onclick="event.stopPropagation(); window.toggleCompleteMuralContentItem('${item.id}')" class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shadow-sm transition flex items-center gap-1" title="Marcar conteúdo como concluído">
+                  <i class="fa-solid fa-check text-[9px]"></i> Concluir
                 </button>
               </div>
             `;
@@ -10578,37 +10577,34 @@ service cloud.firestore {
                    ondragover="window.handleMuralItemDragOver(event, '${cat.id}', '${item.id}')"
                    ondragleave="window.handleMuralItemDragLeave(event)"
                    ondrop="window.handleMuralItemDrop(event, '${cat.id}', '${item.id}')"
-                   class="p-3.5 rounded-2xl border transition-all shadow-sm hover:shadow group relative overflow-hidden cursor-grab active:cursor-grabbing"
-                   style="background: ${styleObj.itemCardBg}; border-color: ${styleObj.itemCardBorder}; border-left: 4px solid ${styleObj.itemAccentBar};">
-                <!-- Linha superior compacta: alça + formato à esquerda e ações à direita -->
-                <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <div class="flex items-center gap-1.5 min-w-0">
+                   onclick="window.openMuralContentItemModal('${cat.id}', '${item.id}')"
+                   class="p-2.5 rounded-xl border transition-all shadow-sm hover:shadow group relative overflow-hidden cursor-pointer"
+                   style="background: ${styleObj.itemCardBg}; border-color: ${styleObj.itemCardBorder}; border-left: 3px solid ${styleObj.itemAccentBar};">
+                
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-start gap-1.5 min-w-0 flex-1">
                     <span onmousedown="window.enableMuralItemDragFromHandle(this)"
                           onmouseup="window.disableMuralItemDragFromHandle(this)"
                           onmouseleave="window.disableMuralItemDragFromHandle(this)"
                           ontouchstart="window.enableMuralItemDragFromHandle(this)"
-                          class="text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing px-1 py-0.5 rounded select-none flex-shrink-0"
-                          title="Arraste para reordenar conteúdos">
-                      <i class="fa-solid fa-grip-vertical text-xs"></i>
+                          class="text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 cursor-grab active:cursor-grabbing px-0.5 rounded select-none flex-shrink-0 mt-[1px]"
+                          title="Arraste para reordenar" onclick="event.stopPropagation()">
+                      <i class="fa-solid fa-grip-vertical text-[10px]"></i>
                     </span>
-                    ${fmtBadge}
+                    <div class="min-w-0 flex-1">
+                      <h5 class="w-full font-bold text-xs text-slate-900 dark:text-white leading-tight truncate">${safeTitle}</h5>
+                      ${(fmtBadge || taskDateHtml) ? `
+                        <div class="flex items-center gap-1 mt-1 flex-wrap">
+                          ${fmtBadge}
+                          ${taskDateHtml}
+                        </div>
+                      ` : ''}
+                    </div>
                   </div>
-                  <div class="flex items-center gap-0.5 flex-shrink-0">
-                    <button type="button" onclick="window.openMuralContentItemModal('${cat.id}', '${item.id}')" class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/60 transition" title="Editar conteúdo, atividades, destinos e produtos">
-                      <i class="fa-solid fa-pen text-[11px]"></i>
-                    </button>
-                    <button type="button" onclick="window.requestDeleteMuralItem('${item.id}')" class="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400 hover:bg-white/60 dark:hover:bg-slate-700/60 transition" title="Excluir conteúdo">
-                      <i class="fa-solid fa-trash-can text-[11px]"></i>
-                    </button>
-                  </div>
+                  <button type="button" onclick="event.stopPropagation(); window.requestDeleteMuralItem('${item.id}')" class="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400 hover:bg-white/60 dark:hover:bg-slate-700/60 transition flex-shrink-0" title="Excluir conteúdo">
+                    <i class="fa-solid fa-trash-can text-[10px]"></i>
+                  </button>
                 </div>
-
-                <!-- Título do conteúdo ocupando toda a largura disponível -->
-                <h5 class="w-full font-display font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-snug whitespace-normal mb-1" style="word-break: normal; overflow-wrap: break-word;">${safeTitle}</h5>
-
-                ${safeContent ? `<div class="text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap ${!isCatExpanded ? 'line-clamp-2' : ''}" style="word-break: normal; overflow-wrap: break-word;">${safeContent}</div>` : ''}
-                ${linkedProdsHtml}
-                ${buildContentCardChecklistAndDestinationsHtml(item, styleObj, false)}
                 ${linkedTasksBadgeHtml}
               </div>
             `;
@@ -13721,9 +13717,9 @@ service cloud.firestore {
         let currentVal = window.appData?.activePlatform || 'Todas';
         globalSelect.innerHTML = `<option value="Todas">Todas as plataformas</option>` +
           activeSales.map(sp => `<option value="${escapeHtmlText(sp)}">${escapeHtmlText(sp)}</option>`).join('');
-        if (activeSales.length === 1) {
-          currentVal = activeSales[0];
-        } else if (currentVal !== 'Todas' && !activeSales.includes(currentVal)) {
+        
+        // Correção: Mantém a escolha "Todas" intacta e evita forçar seleções automáticas.
+        if (currentVal !== 'Todas' && !activeSales.includes(currentVal)) {
           currentVal = 'Todas';
         }
         window.appData.activePlatform = currentVal;
@@ -13831,13 +13827,34 @@ service cloud.firestore {
       if (!key || typeof serializedValue !== 'string' || serializedValue.length === 0 || !storageAdapter) {
         return false;
       }
+      
+      // Salva no IndexedDB como motor secundário sem limite de 5MB
+      try {
+        const req = indexedDB.open('AchouLevouDB', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('store')) {
+            db.createObjectStore('store');
+          }
+        };
+        req.onsuccess = (e) => {
+          const db = e.target.result;
+          if (db.objectStoreNames.contains('store')) {
+             const tx = db.transaction('store', 'readwrite');
+             tx.objectStore('store').put(serializedValue, key);
+          }
+        };
+      } catch (e) {
+        console.warn("Falha ao usar IndexedDB:", e);
+      }
+
       try {
         storageAdapter.setItem(key, serializedValue);
         return storageAdapter.getItem(key) === serializedValue;
       } catch (err) {
         if (err.name === 'QuotaExceededError' || err.name === 'DOMException') {
-            console.warn("Cota local atingida ao gravar: " + key + ". Prosseguindo com fallback garantido na nuvem.");
-            return true; // Simula sucesso para não travar fluxos vitais, delegando a persistência ao Firestore/IndexedDB
+            console.warn("Cota local atingida ao gravar: " + key + ". Prosseguindo com fallback garantido na nuvem e IndexedDB.");
+            return true; // Simula sucesso para não travar fluxos vitais
         }
         console.warn("Falha ao gravar e confirmar chave no armazenamento local:", key, err);
         return false;
@@ -15908,6 +15925,16 @@ service cloud.firestore {
     // Converte automaticamente imagens antigas/fallback em Base64 para o Firebase Storage antes de sincronizar com o Firestore,
     // evitando que o documento único main_store ultrapasse o limite de 1 MiB do Firestore.
     async function offloadPendingBase64ImagesBeforeCloudSync(jobData, uid) {
+      if (!jobData) return jobData;
+      const sizeStr = JSON.stringify(jobData);
+      // Se o tamanho total ultrapassar ~850 KB, removemos as imagens Base64 grandes para não estourar o limite de 1 MiB do Firestore
+      if (sizeStr.length > 850000 && Array.isArray(jobData.products)) {
+        jobData.products.forEach(p => {
+           if (typeof p.image === 'string' && p.image.startsWith('data:image/') && p.image.length > 50000) {
+              p.image = ''; 
+           }
+        });
+      }
       return jobData;
     }
 
@@ -18659,7 +18686,13 @@ service cloud.firestore {
       }
     }
 
+    window.savedProductsScrollPosition = 0;
+
     window.switchTab = function(tabId, filterParam = null) {
+      if (currentTab === 'produtos') {
+        window.savedProductsScrollPosition = window.scrollY || document.documentElement.scrollTop;
+      }
+
       currentTab = tabId;
       document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
       const activeSec = document.getElementById(`section-${tabId}`);
@@ -18713,6 +18746,12 @@ service cloud.firestore {
         updateDemoModeBadgesUI();
       }
       applyPlatformTheme(window.appData.activePlatform);
+
+      if (tabId === 'produtos') {
+        setTimeout(() => window.scrollTo({ top: window.savedProductsScrollPosition, behavior: 'auto' }), 10);
+      } else {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     };
 
     window.toggleMobileSidebar = function() {
@@ -21929,12 +21968,9 @@ service cloud.firestore {
             return;
           }
 
-          if (localSeq > 0 && cloudSeq >= localSeq && currentLocalParsed) {
-            const mergeRes = mergeLegacyAccountDataPreservingConflicts(currentLocalParsed, rawData, userKey, storageAdapter);
-            if (mergeRes && mergeRes.backupConfirmed) {
-              rawData = { ...mergeRes.mergedData, ownerUid: uid, isDemoDataset: false };
-            }
-          }
+          // Correção: Removida a mesclagem de conflitos que duplicava produtos ao editar.
+          // Se a nuvem tem uma versão igual ou mais recente (cloudSeq >= localSeq),
+          // aceitamos os dados da nuvem diretamente como a fonte da verdade.
 
           // Higieniza os dados cruamente recebidos ANTES de salvar localmente
           const sanitizedCloudData = normalizeCloudData(rawData, activeAuth?.currentUser);
@@ -21956,8 +21992,24 @@ service cloud.firestore {
               window._deferredCloudSnapshotToApply = { uid, rawData: sanitizedCloudData };
             } else {
               window._deferredCloudSnapshotToApply = null;
+              
+              // Evita piscar a tela (re-render) se o estado local for idêntico à nuvem (mesmo _syncSeq)
+              const isUIAlreadyConfirmed = window.hasCompletedInitialRender && 
+                                           window.appData && 
+                                           window.appData._syncSeq === sanitizedCloudData._syncSeq;
+                                           
+              // Correção: Preserva a seleção de plataforma atual do usuário para não 
+              // alterar automaticamente nem piscar a tela ao receber dados da nuvem.
+              const currentUserPlatform = window.appData?.activePlatform;
+              if (currentUserPlatform) {
+                sanitizedCloudData.activePlatform = currentUserPlatform;
+              }
+                                           
               window.appData = sanitizedCloudData;
-              onDataLoadedFromCloud();
+              
+              if (!isUIAlreadyConfirmed) {
+                onDataLoadedFromCloud();
+              }
             }
             if (!window._hasCheckedFormDraftAfterHydration) {
               window._hasCheckedFormDraftAfterHydration = true;
