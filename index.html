@@ -13075,6 +13075,8 @@ service cloud.firestore {
         window.updateGlobalSyncSequence(raw._syncSeq);
       }
       const base = JSON.parse(JSON.stringify(DEFAULT_CLOUD_DATA));
+      const stripDemoLabel = (txt) => String(txt || '').replace(/\s*\((?:Modo\s+)?Demo\)/gi, '').replace(/\s*\(Versão Recuperada[^)]*\)/gi, '').trim();
+
       if (!raw || typeof raw !== 'object') {
         if (authUser?.email) {
           const cleanBase = buildCleanWorkspaceDataset();
@@ -13133,7 +13135,7 @@ service cloud.firestore {
         return {
           ...w,
           id: w?.id || ('w_' + (idx + 1)),
-          name: w?.name || `Semana ${String(idx + 1).padStart(2, '0')}`,
+          name: stripDemoLabel(w?.name) || `Semana ${String(idx + 1).padStart(2, '0')}`,
           startDate: planningDateToISO(startD),
           endDate: planningDateToISO(planningAddDays(startD, computedDays - 1)),
           days: computedDays
@@ -13167,7 +13169,6 @@ service cloud.firestore {
         : normalizedWeeks[normalizedWeeks.length - 1].id;
 
       const muralCatIdRedirectMap = {};
-      const stripDemoLabel = (txt) => String(txt || '').replace(/\s*\((?:Modo\s+)?Demo\)/gi, '').replace(/\s*\(Versão Recuperada[^)]*\)/gi, '').trim();
       const normalizedMuralCategories = Array.isArray(raw.contentMuralCategories)
         ? raw.contentMuralCategories.reduce((acc, c, idx) => {
             const id = c?.id || ('mc_' + (idx + 1) + '_' + Math.random().toString(36).slice(2, 7));
@@ -14107,12 +14108,6 @@ service cloud.firestore {
           _recoveredFromLegacyMigration: true,
           _legacyCanonicalHash: conflictHash
         };
-        if (labelField && typeof recoverableCopy[labelField] === 'string' && recoverableCopy[labelField].trim()) {
-          const suffix = ` (Versão Recuperada ${conflictHash.slice(0, 4)})`;
-          if (!recoverableCopy[labelField].includes('(Versão Recuperada')) {
-            recoverableCopy[labelField] = `${recoverableCopy[labelField].trim()}${suffix}`;
-          }
-        }
         const newIdx = baseArr.push(recoverableCopy) - 1;
         byIdMap.set(recoverableId, { item: recoverableCopy, index: newIdx });
         canonicalSet.add(canonicalizeRecordForComparison(recoverableCopy));
