@@ -4704,7 +4704,7 @@ service cloud.firestore {
       { key: 'Kwai', label: 'Kwai', icon: 'fa-solid fa-video' },
       { key: 'Shopee Vídeos', label: 'Shopee Vídeos', icon: 'fa-solid fa-clapperboard' },
       { key: 'Threads', label: 'Threads', icon: 'fa-solid fa-at' },
-      { key: 'X (Twitter)', label: 'X (Twitter)', icon: 'fa-brands fa-x-twitter' }
+      { key: 'X (Twitter)', label: 'X (Twitter)', icon: 'fa-brands fa-twitter' }
     ];
 
     function getAllConfiguredSalesPlatformsMeta() {
@@ -6377,7 +6377,9 @@ service cloud.firestore {
       const channelsBar = document.getElementById('muralModalActiveChannelsBar');
       if (!channelsBar) return;
 
+      const platformsMeta = getActiveDisclosurePlatformsMeta();
       const destinations = getAllPublishingDestinations();
+
       if (!window.pendingMuralItemDestinations || typeof window.pendingMuralItemDestinations !== 'object') {
         window.pendingMuralItemDestinations = {};
       }
@@ -6389,6 +6391,7 @@ service cloud.firestore {
         window.pendingSelectedMuralPlatforms = [];
       }
 
+      // Prepara e inicializa todas as contas de destino em memória
       destinations.forEach(dest => {
         const allowedFormats = getFormatsForTargetPlatform(dest.platform, false);
         const defaultFmt = allowedFormats[0] || 'Vídeo';
@@ -6399,34 +6402,30 @@ service cloud.firestore {
         }
       });
 
-      const activeAccountKeySet = new Set(getActiveAccountKeysFromPendingMuralContent(destinations));
-
-      if (destinations.length === 0) {
-        channelsBar.innerHTML = `<p class="col-span-full text-xs text-slate-400 py-2">Nenhuma conta ou plataforma de divulgação ativa nas Configurações.</p>`;
+      // Renderiza APENAS AS PLATAFORMAS (Agrupadas, sem repetir as contas)
+      if (platformsMeta.length === 0) {
+        channelsBar.innerHTML = `<p class="col-span-full text-xs text-slate-400 py-2">Nenhuma plataforma de divulgação ativa nas Configurações.</p>`;
       } else {
-        channelsBar.innerHTML = destinations.map(dest => {
-          const isSelected = activeAccountKeySet.has(dest.key);
-          const safeKey = dest.key.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-          const accountLabel = dest.accountName ? dest.accountName : '';
-          const sqStyle = getAccountSquareVisualStyle(dest.platform, isSelected);
+        channelsBar.innerHTML = platformsMeta.map(plat => {
+          const isSelected = window.pendingSelectedMuralPlatforms.includes(plat.key);
+          const safeKey = plat.key.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const sqStyle = getAccountSquareVisualStyle(plat.key, isSelected);
+          
           return `
             <button type="button"
-                    onclick="window.togglePendingModalAccountChannel('${safeKey}')"
+                    onclick="window.togglePendingModalPlatformChannel('${safeKey}')"
                     style="${sqStyle.containerStyle}"
-                    class="relative p-2.5 rounded-xl border text-left transition-all select-none flex flex-col justify-between min-h-[56px] ${sqStyle.containerClass}"
-                    title="${isSelected ? 'Conta selecionada neste conteúdo (clique para desmarcar)' : 'Clique para selecionar esta conta neste conteúdo'}">
-              <div class="flex items-start justify-between gap-1.5 w-full">
-                <span class="text-xs font-extrabold leading-tight truncate pr-1" style="${sqStyle.titleStyle}">
-                  ${escapeHtmlText(dest.platform)}
+                    class="relative p-2.5 rounded-xl border text-left transition-all select-none flex flex-col justify-center min-h-[48px] ${sqStyle.containerClass}"
+                    title="${isSelected ? 'Plataforma selecionada (clique para desmarcar)' : 'Clique para selecionar esta plataforma'}">
+              <div class="flex items-center justify-between gap-1.5 w-full">
+                <span class="flex items-center gap-1.5 text-xs font-extrabold leading-tight truncate pr-1" style="${sqStyle.titleStyle}">
+                  <i class="${plat.icon} text-[11px] opacity-80"></i>
+                  ${escapeHtmlText(plat.label)}
                 </span>
                 <span class="w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 transition-all" style="${sqStyle.circleStyle}">
                   ${isSelected ? `<i class="fa-solid fa-check text-[9px]" style="${sqStyle.checkStyle}"></i>` : ''}
                 </span>
               </div>
-              ${accountLabel ? `
-              <span class="text-[11px] font-medium leading-tight truncate mt-1 w-full" style="${sqStyle.subtitleStyle}">
-                ${escapeHtmlText(accountLabel)}
-              </span>` : ''}
             </button>
           `;
         }).join('');
@@ -6624,16 +6623,35 @@ service cloud.firestore {
       if (!Array.isArray(window.pendingSelectedMuralPlatforms)) {
         window.pendingSelectedMuralPlatforms = [];
       }
+      
       const isSelected = window.pendingSelectedMuralPlatforms.includes(platformName);
+      
       if (isSelected) {
-        // Oculta a plataforma da tela sem apagar as configurações das contas em memória
         window.pendingSelectedMuralPlatforms = window.pendingSelectedMuralPlatforms.filter(p => p !== platformName);
       } else {
         window.pendingSelectedMuralPlatforms.push(platformName);
         window.pendingMuralChannelsNotApplicable = false;
+        
+        // Ativa automaticamente as contas associadas a esta plataforma no background
+        const allDests = getAllPublishingDestinations();
+        allDests.filter(d => d.platform === platformName).forEach(dest => {
+           if (window.pendingMuralItemDestinations && window.pendingMuralItemDestinations[dest.key]) {
+               if (window.pendingMuralItemDestinations[dest.key].status === 'nao_aplicavel') {
+                   window.pendingMuralItemDestinations[dest.key].status = 'pendente';
+                   window.pendingMuralItemDestinations[dest.key].updatedAt = new Date().toISOString();
+               }
+           }
+        });
       }
+      
       window.renderMuralModalDestinationsUI();
-      saveActiveFormDraftFromDOM();
+      // Atualiza imediatamente a visualização de destinos e contas dentro de cada produto relacionado 
+      if (typeof window.renderMuralItemSelectedProductsPreview === 'function') {
+        window.renderMuralItemSelectedProductsPreview(); 
+      }
+      if (typeof saveActiveFormDraftFromDOM === 'function') {
+        saveActiveFormDraftFromDOM();
+      }
     };
 
     window.changePendingModalDestinationFormat = function(destKey, newFormat) {
@@ -10796,7 +10814,7 @@ service cloud.firestore {
           { icon: 'brand:shopee', label: 'Shopee' },
           { icon: 'brand:shein', label: 'Shein' },
           { icon: 'brand:kwai', label: 'Kwai' },
-          { icon: 'brand:x-twitter', label: 'X (Twitter)' },
+          { icon: 'fa-brands fa-twitter', label: 'X (Twitter)' },
           { icon: 'brand:threads', label: 'Threads' },
           { icon: 'fa-brands fa-tiktok', label: 'TikTok' },
           { icon: 'fa-brands fa-instagram', label: 'Instagram' },
